@@ -1,0 +1,15 @@
+solusi saya menggunakan redis agar peforma aplikasi bagus karena mempunyai fitur rate limiter, atomic dengan skema seperti ini:
+- sistem mengambil status kursi dari redis, jika tidak ada datanya, datanya ambil dari db pg. -- kemudian di simpan di redis, tetapkan time to live sampai film nya selesai, 
+-- untuk film yang diprediksi mempunyai trafik yang tinggi data kursi nya di-load terlebih dahulu agar peforma lebih maksimal
+
+- setiap kali user memesan kursi redis mengunci kursi tersebut dengan lua script (agar tidak race condition) dan mengubah statusnya menjadi locked dan menerapkan TTL selama 13 menit
+-- saat kursi dipilih hapus kursi  dari set redis agar tidak dipilih oleh user lain
+
+- setelah user sukses bayar status kursi di redis diubah dari locked ke sold dan data pemesanan disimpan ke db permanen (pg)
+
+- jika tidak ada pembayaran sukses selama 13 menit otomatis kursi dilepas, berubah status dari locked ke available menggunakan TTL
+
+- apabila pihak bioskop membatalkan, data masuk ke db, redis update kursi apabila reschedule
+- apabila user membatalkan dan belum bayar maka kursi diubah statusnya menjadi available
+
+

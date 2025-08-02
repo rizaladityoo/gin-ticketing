@@ -1,0 +1,195 @@
+CREATE TYPE role_enum AS ENUM ('SUPERADMIN', 'CABANG_ADMIN');
+CREATE TYPE status_kursi_enum AS ENUM ('AVAILABLE', 'RESERVED', 'BOOKED', 'EXPIRED', 'CANCELLED');
+CREATE TYPE status_transaksi_enum AS ENUM ('PENDING', 'RESERVED', 'PAID', 'REFUND_PENDING', 'REFUNDED', 'CANCELLED', 'EXPIRED');
+CREATE TYPE status_refund_enum AS ENUM ('PENDING', 'BERHASIL', 'GAGAL');
+CREATE TYPE sumber_enum AS ENUM ('USER', 'SYSTEM', 'BIOSKOP');
+CREATE TYPE jenis_notifikasi_enum AS ENUM ('EMAIL', 'SMS', 'PUSH');
+CREATE TYPE status_notifikasi_enum AS ENUM ('PENDING', 'SENT', 'FAILED');
+
+CREATE TABLE "User" (
+  id UUID PRIMARY KEY,
+  nama VARCHAR NOT NULL,
+  email VARCHAR UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  no_hp VARCHAR,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE Admin (
+  id UUID PRIMARY KEY,
+  cabang_id UUID,
+  nama VARCHAR NOT NULL,
+  email VARCHAR UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  role role_enum NOT NULL,
+  CONSTRAINT cabang_check CHECK (
+    (role = 'CABANG_ADMIN' AND cabang_id IS NOT NULL) OR
+    (role = 'SUPERADMIN')
+  )
+);
+
+CREATE TABLE Provinsi (
+  id UUID PRIMARY KEY,
+  nama VARCHAR NOT NULL
+);
+
+CREATE TABLE Kota (
+  id UUID PRIMARY KEY,
+  nama VARCHAR NOT NULL,
+  provinsi_id UUID
+);
+
+CREATE TABLE CabangBioskop (
+  id UUID PRIMARY KEY,
+  kota_id UUID,
+  nama VARCHAR NOT NULL,
+  alamat TEXT
+);
+
+CREATE TABLE Studio (
+  id UUID PRIMARY KEY,
+  cabang_id UUID,
+  nama VARCHAR NOT NULL
+);
+
+CREATE TABLE Kursi (
+  id UUID PRIMARY KEY,
+  studio_id UUID,
+  kode_kursi VARCHAR NOT NULL
+);
+
+CREATE TABLE Film (
+  id UUID PRIMARY KEY,
+  judul VARCHAR NOT NULL,
+  deskripsi TEXT,
+  durasi INT,
+  genre VARCHAR
+);
+
+CREATE TABLE JadwalTayang (
+  id UUID PRIMARY KEY,
+  film_id UUID,
+  studio_id UUID,
+  tanggal DATE NOT NULL,
+  jam_mulai TIME NOT NULL,
+  jam_selesai TIME NOT NULL,
+  harga NUMERIC(10,2) NOT NULL
+);
+
+CREATE TABLE KursiJadwal (
+  id UUID PRIMARY KEY,
+  jadwal_id UUID,
+  kursi_id UUID,
+  status status_kursi_enum NOT NULL,
+  version INT DEFAULT 1,
+  reserved_at TIMESTAMP,
+  last_updated TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE Transaksi (
+  id UUID PRIMARY KEY,
+  user_id UUID,
+  jadwal_id UUID,
+  total_harga NUMERIC(10,2),
+  status status_transaksi_enum NOT NULL,
+  metode_pembayaran VARCHAR,
+  payment_provider VARCHAR,
+  payment_reference VARCHAR,
+  version INT DEFAULT 1,
+  created_at TIMESTAMP DEFAULT NOW(),
+  expired_at TIMESTAMP,
+  paid_at TIMESTAMP
+);
+
+CREATE TABLE DetailTransaksi (
+  id UUID PRIMARY KEY,
+  transaksi_id UUID,
+  kursi_jadwal_id UUID,
+  harga NUMERIC(10,2)
+);
+
+CREATE TABLE Refund (
+  id UUID PRIMARY KEY,
+  transaksi_id UUID,
+  alasan TEXT,
+  amount NUMERIC(10,2),
+  refund_at TIMESTAMP,
+  status status_refund_enum NOT NULL
+);
+
+CREATE TABLE KursiLog (
+  id UUID PRIMARY KEY,
+  kursi_jadwal_id UUID,
+  status_sebelumnya VARCHAR,
+  status_sesudah VARCHAR,
+  waktu TIMESTAMP NOT NULL,
+  sumber sumber_enum NOT NULL,
+  keterangan TEXT
+);
+
+CREATE TABLE PembatalanJadwal (
+  id UUID PRIMARY KEY,
+  jadwal_id UUID,
+  cabang_bioskop_id UUID,
+  alasan TEXT,
+  dibatalkan_pada TIMESTAMP,
+  dibuat_oleh UUID
+);
+
+CREATE TABLE Notifikasi (
+  id UUID PRIMARY KEY,
+  user_id UUID,
+  transaksi_id UUID,
+  refund_id UUID,
+  jenis jenis_notifikasi_enum NOT NULL,
+  judul VARCHAR,
+  konten TEXT,
+  status status_notifikasi_enum NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+
+ALTER TABLE Admin ADD CONSTRAINT fk_admin_cabang FOREIGN KEY (cabang_id) REFERENCES CabangBioskop(id);
+
+ALTER TABLE Kota ADD CONSTRAINT fk_kota_provinsi FOREIGN KEY (provinsi_id) REFERENCES Provinsi(id);
+
+
+ALTER TABLE CabangBioskop ADD CONSTRAINT fk_cabang_kota FOREIGN KEY (kota_id) REFERENCES Kota(id);
+
+
+ALTER TABLE Studio ADD CONSTRAINT fk_studio_cabang FOREIGN KEY (cabang_id) REFERENCES CabangBioskop(id);
+
+
+ALTER TABLE Kursi ADD CONSTRAINT fk_kursi_studio FOREIGN KEY (studio_id) REFERENCES Studio(id);
+
+
+ALTER TABLE JadwalTayang ADD CONSTRAINT fk_jadwal_film FOREIGN KEY (film_id) REFERENCES Film(id);
+ALTER TABLE JadwalTayang ADD CONSTRAINT fk_jadwal_studio FOREIGN KEY (studio_id) REFERENCES Studio(id);
+
+
+ALTER TABLE KursiJadwal ADD CONSTRAINT fk_kursijadwal_jadwal FOREIGN KEY (jadwal_id) REFERENCES JadwalTayang(id);
+ALTER TABLE KursiJadwal ADD CONSTRAINT fk_kursijadwal_kursi FOREIGN KEY (kursi_id) REFERENCES Kursi(id);
+
+
+ALTER TABLE Transaksi ADD CONSTRAINT fk_transaksi_user FOREIGN KEY (user_id) REFERENCES "User"(id);
+ALTER TABLE Transaksi ADD CONSTRAINT fk_transaksi_jadwal FOREIGN KEY (jadwal_id) REFERENCES JadwalTayang(id);
+
+
+ALTER TABLE DetailTransaksi ADD CONSTRAINT fk_detail_transaksi FOREIGN KEY (transaksi_id) REFERENCES Transaksi(id);
+ALTER TABLE DetailTransaksi ADD CONSTRAINT fk_detail_kursijadwal FOREIGN KEY (kursi_jadwal_id) REFERENCES KursiJadwal(id);
+
+
+ALTER TABLE Refund ADD CONSTRAINT fk_refund_transaksi FOREIGN KEY (transaksi_id) REFERENCES Transaksi(id);
+
+
+ALTER TABLE KursiLog ADD CONSTRAINT fk_kursilog_kursijadwal FOREIGN KEY (kursi_jadwal_id) REFERENCES KursiJadwal(id);
+
+
+ALTER TABLE PembatalanJadwal ADD CONSTRAINT fk_pembatalan_jadwal FOREIGN KEY (jadwal_id) REFERENCES JadwalTayang(id);
+ALTER TABLE PembatalanJadwal ADD CONSTRAINT fk_pembatalan_cabang FOREIGN KEY (cabang_bioskop_id) REFERENCES CabangBioskop(id);
+ALTER TABLE PembatalanJadwal ADD CONSTRAINT fk_pembatalan_admin FOREIGN KEY (dibuat_oleh) REFERENCES Admin(id);
+
+
+ALTER TABLE Notifikasi ADD CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES "User"(id);
+ALTER TABLE Notifikasi ADD CONSTRAINT fk_notif_transaksi FOREIGN KEY (transaksi_id) REFERENCES Transaksi(id);
+ALTER TABLE Notifikasi ADD CONSTRAINT fk_notif_refund FOREIGN KEY (refund_id) REFERENCES Refund(id);

@@ -1,0 +1,530 @@
+saya diminta untuk merancang sebuah platform pembelian tiket bioskop secara online. Bioskop ini sudah masuk dalam skala nasional yang memiliki berbagai cabang di berbagai kota. Goalsnya adalah customer dapat melakukan transaksi kapanpun secara online tanpa khawatir mengenai nomor kursi tempat duduk karena tidak akan digunakan oleh orang lain. Jelaskan juga bagaimana sistem pencatatan dan restok tiket yang sudah terjual dan alur ketika terjadi refund/pembatalan dari pihak bioskop.
+bagaimana alurnya ?
+
+izin bertanya: 
+1. Apakah boleh menggunakan framework golang seperti gin ?
+2. Karena kasus nya adalah dalam skala nasional realtime booking apakah tidak apa-apa menggunakan redis agar tidak race condition saat booking ?
+
+kalau plant uml seperti ini bagaimana menurutmu ?:
+@startuml
+skinparam monochrome true
+
+start
+
+:User mengakses platform;
+if (Apakah user sudah login?) then (yes)
+    :Lanjut ke pemilihan film;
+else (no)
+    :User mendaftar atau login;
+    if (Login berhasil?) then (yes)
+        :Lanjut ke pemilihan film;
+    else (no)
+        :Tampilkan pesan error;
+        stop
+    endif
+endif
+
+:Pilih kota, cabang bioskop, film, dan jadwal;
+:User memilih nomor kursi dari denah;
+:Sistem mengunci kursi (status: reserved);
+note right: Kursi dikunci selama 5-10 menit
+
+:User memilih metode pembayaran;
+:Sistem memproses pembayaran via payment gateway;
+if (Pembayaran berhasil?) then (yes)
+    :Ubah status kursi menjadi booked;
+    :Catat transaksi di database;
+    :Kirim tiket elektronik (QR code) ke user;
+    note right: Tiket berisi detail film, jadwal, kursi
+else (no)
+    :Lepas kursi (status: available);
+    :Tampilkan pesan pembayaran gagal;
+    stop
+endif
+
+if (Pembatalan dari bioskop?) then (yes)
+    :Sistem mengidentifikasi transaksi terkait;
+    :Kirim notifikasi pembatalan ke user;
+    :User memilih opsi (refund/penjadwalan ulang);
+    if (Pilih refund?) then (yes)
+        :Proses refund via payment gateway;
+        :Ubah status kursi menjadi available;
+        :Catat refund di database;
+        :Kirim konfirmasi refund ke user;
+    else (no)
+        :User memilih jadwal dan kursi baru;
+        :Ubah kursi lama menjadi available;
+        :Ubah kursi baru menjadi booked;
+        :Perbarui transaksi di database;
+        :Kirim tiket baru ke user;
+    endif
+else (no)
+    :Transaksi selesai;
+endif
+
+stop
+
+@enduml
+
+
+@startuml Cinema Ticket Platform Flowchart
+
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam activityBackgroundColor #E8F4FD
+skinparam activityBorderColor #1E88E5
+skinparam activityFontColor #000000
+skinparam activityStartColor #4CAF50
+skinparam activityEndColor #F44336
+skinparam decisionBackgroundColor #FFF3E0
+skinparam decisionBorderColor #FF9800
+skinparam noteBackgroundColor #F3E5F5
+skinparam noteBorderColor #9C27B0
+
+title **CINEMA TICKET PLATFORM - MAIN FLOW**
+
+start
+
+:Customer membuka aplikasi/website;
+:Browse film dan jadwal tayang;
+
+if (Customer memilih film dan jadwal?) then (yes)
+  :Tampilkan layout kursi;
+  :Customer memilih kursi;
+  
+  if (Kursi tersedia?) then (yes)
+    :Lock kursi sementara (5-10 menit);
+    note right: Status: TEMPORARILY_LOCKED
+    
+    :Input data customer;
+    :Validasi data customer;
+    
+    if (Data valid?) then (yes)
+      :Pilih metode pembayaran;
+      :Proses pembayaran;
+      
+      if (Pembayaran berhasil?) then (yes)
+        :Update status kursi menjadi SOLD;
+        :Generate e-ticket dengan QR code;
+        :Kirim konfirmasi ke customer;
+        :Catat transaksi ke database;
+        
+        partition "Post-Purchase Process" {
+          :Update inventory;
+          :Generate receipt;
+          :Send email/SMS notification;
+        }
+        
+        stop
+        
+      else (no)
+        :Release lock kursi;
+        :Update status kursi ke AVAILABLE;
+        :Tampilkan pesan error pembayaran;
+        :Tawarkan untuk coba lagi;
+        
+        if (Customer ingin coba lagi?) then (yes)
+          :Kembali ke pilih metode pembayaran;
+        else (no)
+          stop
+        endif
+      endif
+      
+    else (no)
+      :Tampilkan pesan error validasi;
+      :Kembali ke input data customer;
+    endif
+    
+  else (no)
+    :Tampilkan pesan kursi tidak tersedia;
+    :Refresh layout kursi;
+    :Kembali ke pemilihan kursi;
+  endif
+  
+else (no)
+  stop
+endif
+
+@enduml
+
+@startuml Refund Process Flowchart
+
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam activityBackgroundColor #FFF3E0
+skinparam activityBorderColor #FF9800
+skinparam activityFontColor #000000
+skinparam activityStartColor #4CAF50
+skinparam activityEndColor #F44336
+skinparam decisionBackgroundColor #E8F5E8
+skinparam decisionBorderColor #4CAF50
+
+title **REFUND & CANCELLATION PROCESS**
+
+start
+
+if (Siapa yang inisiasi pembatalan?) then (Customer)
+  :Customer request pembatalan;
+  :Validasi waktu pembatalan;
+  
+  if (Masih dalam batas waktu?) then (yes)
+    :Hitung jumlah refund;
+    note right: Potong biaya admin 10-20%
+    
+  else (no)
+    :Tampilkan pesan batas waktu terlampaui;
+    stop
+  endif
+  
+else (Bioskop/Admin)
+  :Admin cancel show;
+  :Identifikasi semua tiket terjual;
+  :Hitung full refund untuk semua tiket;
+  note right: Tanpa biaya admin
+endif
+
+:Proses refund ke payment method;
+
+if (Refund berhasil?) then (yes)
+  :Update status tiket menjadi REFUNDED;
+  :Release kursi ke inventory;
+  :Update status kursi ke AVAILABLE;
+  :Kirim notifikasi refund ke customer;
+  :Catat transaksi refund;
+  
+  partition "Post-Refund Process" {
+    :Update analytics data;
+    :Generate refund receipt;
+    :Update revenue reports;
+  }
+  
+else (no)
+  :Log error refund;
+  :Notifikasi ke admin untuk manual processing;
+  :Kirim notifikasi error ke customer;
+endif
+
+stop
+
+@enduml
+
+@startuml Seat Locking Mechanism
+
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam activityBackgroundColor #E3F2FD
+skinparam activityBorderColor #2196F3
+skinparam activityFontColor #000000
+skinparam activityStartColor #4CAF50
+skinparam activityEndColor #F44336
+
+title **SEAT LOCKING MECHANISM**
+
+start
+
+:Multiple customers pilih kursi bersamaan;
+
+partition "Database Level Locking" {
+  :Database row-level lock;
+  :Check seat availability;
+  
+  if (Seat available?) then (yes)
+    :Set status TEMPORARILY_LOCKED;
+    :Set locked_until timestamp;
+    :Assign customer_session_id;
+    
+  else (no)
+    :Reject request;
+    :Return seat unavailable;
+    stop
+  endif
+}
+
+:Start countdown timer (5-10 menit);
+
+fork
+  :Customer melanjutkan proses;
+fork again
+  :Background process monitor timeout;
+  
+  repeat
+    :Check locked_until timestamp;
+    
+    if (Timeout reached?) then (yes)
+      if (Payment completed?) then (no)
+        :Release seat lock;
+        :Set status back to AVAILABLE;
+        :Clear customer_session_id;
+        :Log timeout event;
+      endif
+    endif
+    
+    :Wait 30 seconds;
+  repeat while (Seat still locked?)
+  
+end fork
+
+if (Payment completed before timeout?) then (yes)
+  :Set status to SOLD;
+  :Clear timeout timer;
+  :Finalize transaction;
+else (no)
+  :Seat automatically released;
+  :Available for other customers;
+endif
+
+stop
+
+@enduml
+
+@startuml System Architecture Flow
+
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam componentBackgroundColor #F5F5F5
+skinparam componentBorderColor #757575
+skinparam interfaceBackgroundColor #E1F5FE
+skinparam interfaceBorderColor #0277BD
+
+title **SYSTEM ARCHITECTURE - HIGH LEVEL FLOW**
+
+package "Frontend Layer" {
+  [Web Application] as WEB
+  [Mobile App] as MOBILE
+  [Admin Dashboard] as ADMIN
+}
+
+package "API Gateway" {
+  [Load Balancer] as LB
+  [Authentication Service] as AUTH
+  [Rate Limiter] as RATE
+}
+
+package "Backend Services" {
+  [Movie Service] as MOVIE
+  [Booking Service] as BOOKING
+  [Payment Service] as PAYMENT
+  [Notification Service] as NOTIFY
+  [Inventory Service] as INVENTORY
+}
+
+package "Data Layer" {
+  database "PostgreSQL\nMain Database" as DB
+  database "Redis\nCache & Sessions" as REDIS
+  database "Analytics\nData Warehouse" as DW
+}
+
+package "External Services" {
+  [Payment Gateway] as PG
+  [SMS Gateway] as SMS
+  [Email Service] as EMAIL
+}
+
+package "Message Queue" {
+  [RabbitMQ/Kafka] as MQ
+}
+
+' Frontend connections
+WEB --> LB : HTTPS
+MOBILE --> LB : HTTPS
+ADMIN --> LB : HTTPS
+
+' API Gateway flow
+LB --> AUTH : Validate Token
+LB --> RATE : Check Limits
+AUTH --> REDIS : Session Check
+
+' Backend service connections
+LB --> MOVIE : Get Movies/Shows
+LB --> BOOKING : Seat Selection/Booking
+LB --> PAYMENT : Process Payment
+LB --> INVENTORY : Seat Management
+
+' Database connections
+MOVIE --> DB : Read Movies/Shows
+BOOKING --> DB : Seat Operations
+BOOKING --> REDIS : Temp Locks
+PAYMENT --> DB : Transaction Log
+INVENTORY --> REDIS : Real-time Status
+
+' Message Queue flow
+BOOKING --> MQ : Booking Events
+PAYMENT --> MQ : Payment Events
+MQ --> NOTIFY : Send Notifications
+MQ --> DW : Analytics Data
+
+' External service connections
+PAYMENT --> PG : Process Payment
+NOTIFY --> SMS : Send SMS
+NOTIFY --> EMAIL : Send Email
+
+' Analytics flow
+DB --> DW : ETL Process
+REDIS --> DW : Cache Analytics
+
+@enduml
+
+@startuml Database Entity Relationship
+
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam classBackgroundColor #F8F9FA
+skinparam classBorderColor #6C757D
+skinparam classHeaderBackgroundColor #E9ECEF
+
+title **DATABASE ENTITY RELATIONSHIP DIAGRAM**
+
+entity "cinemas" as cinema {
+  * id : INTEGER <<PK>>
+  --
+  name : VARCHAR(100)
+  city : VARCHAR(50)
+  address : TEXT
+  phone : VARCHAR(20)
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "halls" as hall {
+  * id : INTEGER <<PK>>
+  * cinema_id : INTEGER <<FK>>
+  --
+  name : VARCHAR(50)
+  total_seats : INTEGER
+  layout_config : JSON
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "movies" as movie {
+  * id : INTEGER <<PK>>
+  --
+  title : VARCHAR(200)
+  duration : INTEGER
+  rating : VARCHAR(10)
+  genre : VARCHAR(100)
+  description : TEXT
+  poster_url : VARCHAR(500)
+  release_date : DATE
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "shows" as show {
+  * id : INTEGER <<PK>>
+  * movie_id : INTEGER <<FK>>
+  * hall_id : INTEGER <<FK>>
+  --
+  show_datetime : TIMESTAMP
+  price : DECIMAL(10,2)
+  available_seats : INTEGER
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "seats" as seat {
+  * id : INTEGER <<PK>>
+  * hall_id : INTEGER <<FK>>
+  --
+  seat_row : VARCHAR(5)
+  seat_number : INTEGER
+  seat_type : ENUM
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "seat_reservations" as seat_res {
+  * id : INTEGER <<PK>>
+  * show_id : INTEGER <<FK>>
+  * seat_id : INTEGER <<FK>>
+  --
+  status : ENUM
+  locked_until : TIMESTAMP
+  customer_session_id : VARCHAR(100)
+  reservation_id : INTEGER
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "customers" as customer {
+  * id : INTEGER <<PK>>
+  --
+  name : VARCHAR(100)
+  email : VARCHAR(100)
+  phone : VARCHAR(20)
+  date_of_birth : DATE
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "reservations" as reservation {
+  * id : INTEGER <<PK>>
+  * show_id : INTEGER <<FK>>
+  * customer_id : INTEGER <<FK>>
+  --
+  reservation_code : VARCHAR(20)
+  total_amount : DECIMAL(10,2)
+  seat_count : INTEGER
+  status : ENUM
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "transactions" as transaction {
+  * id : INTEGER <<PK>>
+  * reservation_id : INTEGER <<FK>>
+  --
+  transaction_code : VARCHAR(50)
+  amount : DECIMAL(10,2)
+  payment_method : VARCHAR(50)
+  payment_status : ENUM
+  payment_gateway_ref : VARCHAR(100)
+  paid_at : TIMESTAMP
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "refunds" as refund {
+  * id : INTEGER <<PK>>
+  * transaction_id : INTEGER <<FK>>
+  --
+  refund_code : VARCHAR(50)
+  refund_amount : DECIMAL(10,2)
+  admin_fee : DECIMAL(10,2)
+  reason : TEXT
+  refund_status : ENUM
+  requested_at : TIMESTAMP
+  processed_at : TIMESTAMP
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+' Relationships
+cinema ||--o{ hall : "has many"
+hall ||--o{ show : "has many"
+hall ||--o{ seat : "has many"
+movie ||--o{ show : "has many"
+show ||--o{ seat_res : "has many"
+seat ||--o{ seat_res : "belongs to"
+customer ||--o{ reservation : "makes"
+show ||--o{ reservation : "for"
+reservation ||--|| transaction : "has one"
+transaction ||--o{ refund : "may have"
+reservation ||--o{ seat_res : "includes"
+
+@enduml
+
+seharus nya flow chart nya dipisah per fitur tetapi sudah terlanjur dibuat, edit nya lagi makan waktu takut ga keburu sehingga seperti ini
+
+dengan contoh alu kerja seperti ini:
+Klien mengirim permintaan API dengan header berisi kunci API.
+Server API menggunakan Redis untuk memeriksa validitas kunci dan status rate limit (misalnya, via Lua script).
+Jika valid, server memproses permintaan; jika tidak, kembalikan error seperti 429 Too Many Requests.
+misalnya ada logic yang harus dieksekusi dibagian mana logic itu disimpan ? apakah sesudah eksekusi redis ?
+
+sliding window token bucket
